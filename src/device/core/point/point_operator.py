@@ -628,6 +628,7 @@ class PointOperator:
                 return False
 
             # 3. 添加到测点管理器
+            point.load_simulation_config(db_point)
             self._pm.add_point(slave_id, point)
 
             # 4. 添加到模拟控制器
@@ -698,6 +699,7 @@ class PointOperator:
 
                 # 3. 添加到测点管理器
                 if point:
+                    point.load_simulation_config(db_point)
                     self._pm.add_point(slave_id, point)
 
                 # 4. 添加到模拟控制器

@@ -116,7 +116,7 @@ describe("simulation settings synchronization", () => {
                 code: "P1",
                 name: "Point",
                 value: 0,
-                reg_addr: "1",
+                reg_addr: "0x016A",
                 rtu_addr: 1,
                 type: "YC",
               },
@@ -173,6 +173,32 @@ describe("simulation settings synchronization", () => {
       active: true,
     }).state;
   }
+
+  it("matches the same selected point by decimal and hexadecimal address", async () => {
+    const settings = dialog();
+    await settings.handleOpen();
+    for (const input of ["362", "0x016a", "0X16A", "016a"]) {
+      settings.selectedKeyword.value = input;
+      expect(settings.filteredSelectedLeaves.value).toHaveLength(1);
+    }
+    settings.selectedKeyword.value = "363";
+    expect(settings.filteredSelectedLeaves.value).toHaveLength(0);
+    expect(settings.selectedLeaves.value).toHaveLength(1);
+  });
+
+  it("saves a binary point without submitting analog limits", async () => {
+    jest
+      .mocked(getPointInfo)
+      .mockResolvedValueOnce({ ...config, frame_type: 1 });
+    const table = point();
+    await nextTick();
+    table.simulateForm.simulateMethod = "FixedValue";
+    table.simulateForm.fixedValue = 1;
+    await table.saveSettings();
+    expect(setPointSimulationRange).not.toHaveBeenCalled();
+    expect(config.simulate_method).toBe("FixedValue");
+    expect(config.fixed_value).toBe(1);
+  });
 
   it("reads table edits on every open, including points not selected for simulation", async () => {
     const settings = dialog();

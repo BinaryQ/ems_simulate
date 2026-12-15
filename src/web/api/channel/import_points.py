@@ -6,6 +6,7 @@ ICD/SCD/CID 文件统一导入:
 """
 
 import asyncio
+import csv
 import os
 from pathlib import Path
 import tempfile
@@ -59,8 +60,8 @@ async def _sync_imported_points(request: Request, channel_id: int, *, rebuild: b
             raise RuntimeError("设备重建后恢复启动失败")
         if auto_read is not None:
             await new_device.start_auto_read(auto_read)
-        if was_simulating:
-            new_device.startSimulation()
+    if was_simulating:
+        new_device.startSimulation()
 
 
 def _resolve_goose_import_mode(goose_import_mode: str, auto_create_goose: bool) -> str:
@@ -119,11 +120,12 @@ async def import_points(
     file: UploadFile = File(...),
     background: Annotated[bool, Form()] = False,
 ):
-    """导入 Excel 点表"""
+    """导入 Excel 或 CSV 点表"""
     channel = require_tabular_point_channel(channel_id)
 
-    if not file.filename or not file.filename.lower().endswith((".xlsx", ".xls")):
-        raise ValidationError("请上传 Excel 文件 (.xlsx 或 .xls)")
+    suffix = Path(file.filename or "").suffix.lower()
+    if suffix not in (".xlsx", ".xls", ".csv"):
+        raise ValidationError("请上传 Excel 或 CSV 点表 (.xlsx 或 .csv)")
 
     content = await file.read()
 
@@ -140,10 +142,14 @@ async def import_points(
             ExcelPointImporter = _ExcelPointImporter
 
         with tempfile.TemporaryDirectory(dir=get_storage_path("point_table_cache_directory")) as directory:
-            path = Path(directory) / "points.xlsx"
+            path = Path(directory) / ("points.csv" if suffix == ".csv" else "points.xlsx")
             path.write_bytes(content)
             importer = ExcelPointImporter(channel_id=channel_id)
-            return importer.import_from_excel(str(path), on_rows=report_rows)
+            load_table = importer.import_from_csv if suffix == ".csv" else importer.import_from_excel
+            try:
+                return load_table(str(path), on_rows=report_rows)
+            except (ValueError, csv.Error) as exc:
+                raise ValidationError(str(exc)) from exc
 
     async def run(progress: ImportProgress) -> BaseResponse:
         yc_count, yx_count, yk_count, yt_count = await asyncio.to_thread(load, progress)

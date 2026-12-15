@@ -66,6 +66,7 @@ class BasePoint:
         self._hex_value: str = decimal_to_hex_formatted(self._value)
         self._frame_type: int = frame_type
         self._is_simulated: bool = False
+        self.simulation_config: dict | None = None
         self._is_plan: bool = False
         self._decode = Decode.normalize(decode)
         self._iec_type_id: str | None = iec_type_id
@@ -85,6 +86,17 @@ class BasePoint:
         self._change_tracking_enabled: bool = False
         self._change_history_maxlen: int = 50
         self._change_history: deque[ChangeRecord] = deque(maxlen=self._change_history_maxlen)
+
+    def load_simulation_config(self, row: dict) -> None:
+        """保留点表主键及模拟配置，区分不同通道和从机下的同编码测点。"""
+        self.simulate_method = row.get("simulate_method", "Random")
+        if row.get("id") is not None:
+            self.simulation_config = {
+                "id": row["id"],
+                "simulate_step": row.get("simulate_step", 1),
+                "simulate_fixed_value": row.get("simulate_fixed_value"),
+                "simulate_enabled": row.get("simulate_enabled", True),
+            }
 
     def list(self) -> list[str | int | bool]:
         """返回测点属性列表，供表格显示使用"""

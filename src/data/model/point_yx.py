@@ -3,16 +3,15 @@
 frame_type = 1
 """
 
-from typing import TypedDict
-
 from sqlalchemy import Boolean, ForeignKey, Integer, String, Text, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column, validates
 
 from src.data.model.base import Base
+from src.data.model.point_simulation import PointSimulationColumns, PointSimulationDict
 from src.enums.modbus_register import Decode
 
 
-class PointYxDict(TypedDict):
+class PointYxDict(PointSimulationDict):
     """遥信点字典类型"""
 
     id: int
@@ -35,7 +34,7 @@ class PointYxDict(TypedDict):
     enable: bool
 
 
-class PointYx(Base):
+class PointYx(PointSimulationColumns, Base):
     """遥信测点表"""
 
     __tablename__ = "point_yx"

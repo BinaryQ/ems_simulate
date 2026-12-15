@@ -5,6 +5,8 @@
 
 import json
 
+from sqlalchemy import update
+
 from src.data.controller.db import local_session
 from src.data.log import log
 from src.data.model.point_yc import PointYc, PointYcDict
@@ -43,6 +45,14 @@ def _format_reg_addr(addr: str) -> str:
             return addr
 
 
+def _simulation_fields(point_data: dict) -> dict:
+    return {
+        key: point_data[key]
+        for key in ("simulate_method", "simulate_fixed_value", "simulate_step", "simulate_enabled")
+        if key in point_data
+    }
+
+
 def _serialize_dnp3_config(point_data: dict, frame_type: int) -> str | None:
     raw = point_data.get("dnp3_config")
     if raw in (None, ""):
@@ -60,6 +70,14 @@ def _serialize_dnp3_config(point_data: dict, frame_type: int) -> str | None:
 
 class PointDao:
     """测点数据访问对象"""
+
+    @staticmethod
+    def update_simulation_configs(updates: dict[int, list[dict]]) -> None:
+        """按点表主键批量更新，所有类型共用一次事务。"""
+        models = (PointYc, PointYx, PointYk, PointYt)
+        with local_session() as session, session.begin():
+            for frame_type, rows in updates.items():
+                session.execute(update(models[frame_type]), rows)
 
     # ===== 遥测 (Yc) =====
     @classmethod
@@ -385,9 +403,9 @@ class PointDao:
                     iec_type_id=point_data.get("iec_type_id"),
                     iec_quality=point_data.get("iec_quality", 0),
                     fc=point_data.get("fc"),
-                    simulate_method=point_data.get("simulate_method", "Random"),
                     dnp3_config=_serialize_dnp3_config(point_data, 0),
                     enable=point_data.get("enable", True),
+                    **_simulation_fields(point_data),
                 )
                 session.add(point)
                 session.flush()
@@ -416,9 +434,9 @@ class PointDao:
                     iec_type_id=point_data.get("iec_type_id"),
                     iec_quality=point_data.get("iec_quality", 0),
                     fc=point_data.get("fc"),
-                    simulate_method=point_data.get("simulate_method", "Random"),
                     dnp3_config=_serialize_dnp3_config(point_data, 1),
                     enable=point_data.get("enable", True),
+                    **_simulation_fields(point_data),
                 )
                 session.add(point)
                 session.flush()
@@ -449,9 +467,9 @@ class PointDao:
                     iec_quality=point_data.get("iec_quality", 0),
                     fc=point_data.get("fc"),
                     iec_command_mode=point_data.get("iec_command_mode", "DIRECT"),
-                    simulate_method=point_data.get("simulate_method", "Random"),
                     dnp3_config=_serialize_dnp3_config(point_data, 2),
                     enable=point_data.get("enable", True),
+                    **_simulation_fields(point_data),
                 )
                 session.add(point)
                 session.flush()
@@ -489,9 +507,9 @@ class PointDao:
                     iec_quality=point_data.get("iec_quality", 0),
                     fc=point_data.get("fc"),
                     iec_command_mode=point_data.get("iec_command_mode", "DIRECT"),
-                    simulate_method=point_data.get("simulate_method", "Random"),
                     dnp3_config=_serialize_dnp3_config(point_data, 3),
                     enable=point_data.get("enable", True),
+                    **_simulation_fields(point_data),
                 )
                 session.add(point)
                 session.flush()
@@ -550,9 +568,9 @@ class PointDao:
                             iec_type_id=point_data.get("iec_type_id"),
                             iec_quality=point_data.get("iec_quality", 0),
                             fc=point_data.get("fc"),
-                            simulate_method=point_data.get("simulate_method", "Random"),
                             dnp3_config=_serialize_dnp3_config(point_data, 0),
                             enable=point_data.get("enable", True),
+                            **_simulation_fields(point_data),
                         )
                     elif frame_type == 1:  # 遥信
                         point = PointYx(
@@ -570,9 +588,9 @@ class PointDao:
                             iec_type_id=point_data.get("iec_type_id"),
                             iec_quality=point_data.get("iec_quality", 0),
                             fc=point_data.get("fc"),
-                            simulate_method=point_data.get("simulate_method", "Random"),
                             dnp3_config=_serialize_dnp3_config(point_data, 1),
                             enable=point_data.get("enable", True),
+                            **_simulation_fields(point_data),
                         )
                     elif frame_type == 2:  # 遥控
                         point = PointYk(
@@ -592,9 +610,9 @@ class PointDao:
                             iec_quality=point_data.get("iec_quality", 0),
                             fc=point_data.get("fc"),
                             iec_command_mode=point_data.get("iec_command_mode", "DIRECT"),
-                            simulate_method=point_data.get("simulate_method", "Random"),
                             dnp3_config=_serialize_dnp3_config(point_data, 2),
                             enable=point_data.get("enable", True),
+                            **_simulation_fields(point_data),
                         )
                     elif frame_type == 3:  # 遥调
                         decode_code = point_data.get("decode_code", "INT32_ABCD")
@@ -621,9 +639,9 @@ class PointDao:
                             iec_quality=point_data.get("iec_quality", 0),
                             fc=point_data.get("fc"),
                             iec_command_mode=point_data.get("iec_command_mode", "DIRECT"),
-                            simulate_method=point_data.get("simulate_method", "Random"),
                             dnp3_config=_serialize_dnp3_config(point_data, 3),
                             enable=point_data.get("enable", True),
+                            **_simulation_fields(point_data),
                         )
                     else:
                         raise ValueError(f"无效的测点类型: {frame_type}")

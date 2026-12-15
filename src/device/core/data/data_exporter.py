@@ -3,6 +3,8 @@
 处理测点数据的导入导出和表格格式化
 """
 
+import re
+
 from src.device.core.point.point_manager import PointManager
 from src.enums.point_data import BasePoint, Yc, Yx
 
@@ -62,7 +64,7 @@ class DataExporter:
 
         Args:
             slave_id: 从机 ID
-            name: 名称筛选
+            name: 名称、编码或寄存器地址筛选
             page_index: 页码
             page_size: 每页大小
             point_types: 点类型列表
@@ -122,10 +124,17 @@ class DataExporter:
         frame_type_dict = PointManager.frame_type_dict()
         has_dnp3_event_filter = dnp3_event_class is not None or dnp3_event_enabled is not None
 
+        keyword = (name or "").strip()
+        address = None
+        if re.fullmatch(r"[0-9]{1,20}", keyword):
+            address = int(keyword)
+        elif re.fullmatch(r"(?:0[xX])?[0-9a-fA-F]{1,16}", keyword):
+            address = int(keyword, 16)
+
         def append_matches(points: list[BasePoint], is_analog: bool) -> None:
             for point in points:
                 if (
-                    (name is None or name in str(point.name))
+                    (not keyword or keyword in str(point.name) or keyword in point.code or point.address == address)
                     and matches_iec104_type(point)
                     and matches_dlt645_branch(point)
                     and (not has_dnp3_event_filter or matches_dnp3_event(point))

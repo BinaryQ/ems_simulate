@@ -82,7 +82,13 @@ class SimulateRangeSetRequest(BaseModel):
     max_value: float
 
 
-class PointCreateRequest(BaseModel):
+class PointSimulationConfig(BaseModel):
+    simulate_method: SimulateMethod = SimulateMethod.Random
+    simulate_fixed_value: float | None = Field(None, allow_inf_nan=False)
+    simulate_step: float = Field(1, gt=0, allow_inf_nan=False)
+
+
+class PointCreateRequest(PointSimulationConfig):
     """创建测点请求"""
 
     device_name: str = Field(..., description="设备名称")
@@ -113,7 +119,7 @@ class PointDeleteRequest(BaseModel):
     point_code: str = Field(..., description="测点编码")
 
 
-class PointItem(BaseModel):
+class PointItem(PointSimulationConfig):
     code: str = Field(..., description="测点编码", max_length=64)
     name: str = Field(..., description="测点名称", max_length=64)
     rtu_addr: int = Field(1, description="从机地址")

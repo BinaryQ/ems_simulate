@@ -45,7 +45,7 @@
           </el-form-item>
         </el-col>
       </el-row>
-      <el-row>
+      <el-row v-if="hasRange">
         <el-col :span="12">
           <el-form-item
             :label="$t('pointSimulator.minValue')"
@@ -153,6 +153,7 @@
 <script setup lang="ts">
 import { ref, reactive, watch, computed } from "vue";
 import { useI18n } from "vue-i18n";
+import { METHOD_LABEL_KEY } from "@/constants/pointSimulation";
 import { ElMessage } from "element-plus";
 import { showErrorOnce } from "@/api/http";
 import { simulationConfigChange } from "@/composables/useSimulationConfigSync";
@@ -167,6 +168,7 @@ interface Props {
   deviceName: string;
   pointCode: string;
   active?: boolean;
+  slaveId?: number;
 }
 
 const props = withDefaults(defineProps<Props>(), {
@@ -176,16 +178,12 @@ const emit = defineEmits(["update-success"]);
 
 const { t } = useI18n();
 
-const simulateOptions = computed(() => [
-  { value: "None", label: t("simConfig.methodNone") },
-  { value: "FixedValue", label: t("device.fixedValue") },
-  { value: "Random", label: t("device.random") },
-  { value: "AutoIncrement", label: t("device.autoIncrement") },
-  { value: "AutoDecrement", label: t("device.autoDecrement") },
-  { value: "SineWave", label: t("device.sineWave") },
-  { value: "Ramp", label: t("device.ramp") },
-  { value: "Pulse", label: t("device.pulse") },
-]);
+const simulateOptions = computed(() =>
+  Object.entries(METHOD_LABEL_KEY).map(([value, label]) => ({
+    value,
+    label: t(label),
+  })),
+);
 
 const simulateForm = reactive({
   simulateMethod: "Random",
@@ -200,6 +198,7 @@ const simulateForm = reactive({
   pulseInterval: 5, // 脉冲间隔(秒)
 });
 
+const hasRange = ref(false);
 const showSpecialParams = ref(false);
 
 // 监听模拟方法变化，显示/隐藏特殊参数
@@ -227,20 +226,28 @@ watch(
 );
 
 // 监听测点或设备变化，如果处于激活状态则重新加载数据
-watch([() => props.deviceName, () => props.pointCode], () => {
-  if (props.active) {
-    loadPointInfo();
-  }
-});
+watch(
+  [() => props.deviceName, () => props.pointCode, () => props.slaveId],
+  () => {
+    if (props.active) {
+      loadPointInfo();
+    }
+  },
+);
 
 // 加载点信息
 async function loadPointInfo(silent = false) {
   try {
-    const info = await getPointInfo(props.deviceName, props.pointCode);
+    const info = await getPointInfo(
+      props.deviceName,
+      props.pointCode,
+      props.slaveId,
+    );
     if (info) {
       simulateForm.step = info.step || 1;
-      simulateForm.minValue = info.min_value || 0;
-      simulateForm.maxValue = info.max_value || 100;
+      hasRange.value = info.min_value != null && info.max_value != null;
+      simulateForm.minValue = info.min_value ?? 0;
+      simulateForm.maxValue = info.max_value ?? 100;
       simulateForm.simulateMethod = info.simulate_method || "Random";
       simulateForm.fixedValue = info.fixed_value ?? info.value ?? 0;
       // 加载特殊参数
@@ -268,7 +275,7 @@ watch(simulationConfigChange, (change) => {
 const saveSettings = async () => {
   try {
     // 验证表单
-    if (simulateForm.minValue >= simulateForm.maxValue) {
+    if (hasRange.value && simulateForm.minValue > simulateForm.maxValue) {
       ElMessage.warning(t("pointSimulator.minLtMax"));
       return;
     }
@@ -281,6 +288,7 @@ const saveSettings = async () => {
       simulateForm.simulateMethod === "FixedValue"
         ? simulateForm.fixedValue
         : undefined,
+      props.slaveId,
     );
 
     // 保存步长
@@ -288,15 +296,19 @@ const saveSettings = async () => {
       props.deviceName,
       props.pointCode,
       simulateForm.step,
+      props.slaveId,
     );
 
     // 保存模拟范围
-    const rangeResult = await setPointSimulationRange(
-      props.deviceName,
-      props.pointCode,
-      simulateForm.minValue,
-      simulateForm.maxValue,
-    );
+    const rangeResult =
+      !hasRange.value ||
+      (await setPointSimulationRange(
+        props.deviceName,
+        props.pointCode,
+        simulateForm.minValue,
+        simulateForm.maxValue,
+        props.slaveId,
+      ));
 
     if (methodResult && stepResult && rangeResult) {
       ElMessage.success(t("pointSimulator.saved"));

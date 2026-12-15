@@ -662,15 +662,22 @@ watch(
 // ===== 右侧已选测点分页 =====
 const pageSize = ref(20);
 const currentPage = ref(1);
+function matchesPoint(leaf: SimTreeLeaf, kw: string): boolean {
+  if (
+    leaf.label.toLowerCase().includes(kw) ||
+    leaf.point_code.toLowerCase().includes(kw)
+  )
+    return true;
+  if (!/^(?:0x)?[\da-f]+$/.test(kw) || !leaf.reg_addr) return false;
+  const address = /^\d+$/.test(kw) ? Number(kw) : parseInt(kw, 16);
+  return address === Number(leaf.reg_addr);
+}
+
 /** 仅过滤右侧已加入测点，不影响左侧树及实际已选集合 */
 const filteredSelectedLeaves = computed<SimTreeLeaf[]>(() => {
   const kw = selectedKeyword.value.trim().toLowerCase();
   if (!kw) return selectedLeaves.value;
-  return selectedLeaves.value.filter(
-    (leaf) =>
-      leaf.label.toLowerCase().includes(kw) ||
-      leaf.point_code.toLowerCase().includes(kw),
-  );
+  return selectedLeaves.value.filter((leaf) => matchesPoint(leaf, kw));
 });
 /** 当前页已选测点 */
 const pagedLeaves = computed<SimTreeLeaf[]>(() => {
@@ -699,16 +706,12 @@ watch(selectedKeyword, () => {
 
 const treeProps = { children: "children", label: "label", value: "id" };
 
-const simulateOptions = computed(() => [
-  { value: "None", label: t("simConfig.methodNone") },
-  { value: "FixedValue", label: t("device.fixedValue") },
-  { value: "Random", label: t("device.random") },
-  { value: "AutoIncrement", label: t("device.autoIncrement") },
-  { value: "AutoDecrement", label: t("device.autoDecrement") },
-  { value: "SineWave", label: t("device.sineWave") },
-  { value: "Ramp", label: t("device.ramp") },
-  { value: "Pulse", label: t("device.pulse") },
-]);
+const simulateOptions = computed(() =>
+  Object.entries(METHOD_LABEL_KEY).map(([value, label]) => ({
+    value,
+    label: t(label),
+  })),
+);
 
 const TYPE_FRAME: Record<string, number> = { YC: 0, YX: 1, YK: 2, YT: 3 };
 const FRAME_LABEL_KEY: Record<number, string> = {
@@ -985,10 +988,7 @@ function filterGroups(
   const result: (SimTreeGroup | SimTreeLeaf)[] = [];
   for (const node of nodes) {
     if ("point_code" in node) {
-      if (
-        node.label.toLowerCase().includes(kw) ||
-        node.point_code.toLowerCase().includes(kw)
-      ) {
+      if (matchesPoint(node, kw)) {
         result.push(node);
       }
     } else {

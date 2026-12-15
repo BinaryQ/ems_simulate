@@ -62,7 +62,7 @@
           <div class="search-left">
             <el-input
               v-model="searchQuery[slave]"
-              :placeholder="$t('common.searchPlaceholder')"
+              :placeholder="$t('device.pointSearchHint')"
               class="modern-input"
               clearable
               @keyup.enter="handleSearch(slave)"

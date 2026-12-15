@@ -334,9 +334,10 @@ export default {
     changeTrackingTip:
       "Off by default. Saving enables or disables change history for all points, including newly imported points.",
     pointFile: "Point File",
+    pointSearchHint: "Name, code or address (362 / 0x16A)",
+    selectPointFile: "Select Excel / CSV",
     selectExcel: "Select Excel File",
-    excelTip:
-      "Use an .xlsx file with YC/YX/YK/YT sheets. The optional simulate_method column accepts values such as AutoIncrement, Pulse and None. Blank or missing entries default to Random.",
+    excelTip: "Use separate Excel sheets or a CSV frame_type column for YC/YX/YK/YT. Optional fields include simulate_method, fixed_value and step.",
     dlt645PointTable: "DL/T645 Point Table",
     dlt645PointMode: "Point Table Mode",
     dlt645Standard: "Standard Point Table",
@@ -463,8 +464,8 @@ export default {
     methodNone: "No simulation",
     noPoints: "No points",
     loadTreeFailed: "Failed to load point tree",
-    searchPlaceholder: "Search by point name or code",
-    selectedSearchPlaceholder: "Search selected points",
+    searchPlaceholder: "Search by name, code or address",
+    selectedSearchPlaceholder: "Search selected names, codes or addresses",
     noSearchResults: "No matching selected points",
     itemCount: "{count} points",
     autoRefresh: "Auto Refresh",
@@ -1391,6 +1392,8 @@ export default {
     realValue: "Real Value:",
   },
   changeHistory: {
+    chart: "Chart",
+    table: "Table",
     title: "Enable Change Tracking:",
     on: "Enabled",
     off: "Disabled",

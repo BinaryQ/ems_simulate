@@ -573,6 +573,29 @@ watch(
 </script>
 
 <style scoped>
+.ua-empty {
+  min-height: 200px;
+  display: grid;
+  place-items: center;
+}
+.ua-chart {
+  width: 100%;
+  display: block;
+  background: var(--ua-chart);
+}
+.ua-chart text {
+  fill: var(--ua-muted);
+  font-size: 11px;
+}
+.ua-chart .grid-line {
+  stroke: var(--ua-line);
+  stroke-width: 1;
+}
+.ua-chart .curve {
+  stroke: var(--ua-primary);
+  stroke-width: 2.5;
+  fill: none;
+}
 .trend-plot {
   min-width: 0;
 }

@@ -24,7 +24,7 @@ EMS Simulate 已上架微软应用商店，可直接在 Windows 10/11 上安装�
 |------|------|
 | **多协议联调** | Modbus TCP/RTU、IEC 60870-5-101/104、DL/T 645-2007、IEC 61850、DNP3、OPC UA，支持设备模拟与客户端采集 |
 | **设备管理** | 设备分组与子分组、通道与从站管理、启停、连接监视；支持批量复制及名称、IP、端口偏移配置 |
-| **测点管理** | YC/YX/YK/YT 分类管理、测点编辑、Excel 点表导入与导出、协议属性配置和运行时更新 |
+| **测点管理** | YC/YX/YK/YT 分类管理、测点编辑、Excel / CSV 点表导入与 Excel 导出、协议属性配置和运行时更新 |
 | **[监控中台](docs/guide/device/monitoring-center.md)** | 跨设备查看实时值和采样状态，筛选异常点位，查看重点模拟量近 30 分钟的趋势和测点关联 |
 | **数据模拟** | 固定值、随机、递增、递减、正弦波、斜坡、脉冲；支持单点配置、批量配置和模拟数据监视 |
 | **读取与控制** | 单点读取、批量读取、后台自动读取，以及各协议支持的遥控、遥调操作 |
@@ -95,7 +95,14 @@ EMS Simulate 已上架微软应用商店，可直接在 Windows 10/11 上安装�
 
 #### 点表导入与导出
 
-通过 Excel 模板批量配置测点，支持导出点表。仓库提供 [Modbus](data/point_csv/point_sample_modbus.xlsx)、[IEC104](data/point_csv/point_sample_iec104.xlsx)、[DL/T 645](data/point_csv/point_sample_dlt645.xlsx)、[DNP3](data/point_csv/point_sample_dnp3.xlsx) 和 [OPC UA](data/point_csv/point_sample_opcua.xlsx) 示例点表。
+使用通用点表的设备可通过 Excel 或 [CSV 示例](data/point_csv/point_sample_modbus.csv) 批量导入。导入成功后会替换该设备整份点表，运行中的设备会重建连接。需要保留的测点也应包括在文件内。
+
+- CSV 使用逗号分隔，支持 UTF-8（含 BOM）和 GB18030。必须包含“测点类型”“测点编码”“寄存器地址”。测点类型可填遥测、遥信、遥控、遥调或 YC、YX、YK、YT。寄存器地址可填十进制（如 362）或带 0x 前缀的十六进制（如 0x016A）。
+- 通用 Excel 沿用原有列顺序和工作表名称。通用 Excel 和 CSV 还可填“模拟方法”“定值”“步长”列。定值列可填 0，步长为正数，默认 1。
+- 在设备页保存单点或批量模拟配置后，下次启动会读取已保存的设置。控制器下发的设定值建议选“不模拟”。随机模拟使用点表上下限，实际可写数值受解析码和系数约束。
+- 在设备页按名称、编码或地址查找测点。启用变化回溯后，点击“曲线图”按时间查看变更后的真实值，点击“数值表”返回记录详情。
+
+仓库提供 [Modbus](data/point_csv/point_sample_modbus.xlsx)、[IEC104](data/point_csv/point_sample_iec104.xlsx)、[DL/T 645](data/point_csv/point_sample_dlt645.xlsx)、[DNP3](data/point_csv/point_sample_dnp3.xlsx) 和 [OPC UA](data/point_csv/point_sample_opcua.xlsx) 示例点表。
 
 通用 Excel 点表、[DL/T 698.45 电表示例](data/point_csv/point_sample_dlt698.xlsx) 和 [OPC UA 点表](data/point_csv/point_sample_opcua.xlsx) 都支持按行填写 **模拟方法**（也可用列名 `simulate_method`）。留空或缺少该列时默认随机模拟。OPC UA 服务端会按 NodeId 自动生成规则，覆盖导入只更新表内测点。客户端仅在本地保存配置。
 
