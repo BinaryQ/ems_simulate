@@ -25,6 +25,12 @@ class SimulationController:
                 return
         simulator = PointSimulator(point, simulate_method, step)
         simulator.is_running = is_running
+        if config := point.simulation_config:
+            simulator.simulate_method = SimulateMethod(point.simulate_method)
+            simulator.step = config["simulate_step"]
+            simulator.is_running = config["simulate_enabled"]
+            if config["simulate_fixed_value"] is not None:
+                simulator.fixed_value = config["simulate_fixed_value"]
         self.points[point] = simulator
         self._restore_point_configuration(point, simulator)
 
@@ -46,10 +52,19 @@ class SimulationController:
             configs[self._configuration_key(point)] = config
         return configs
 
-    def restore_configuration(self, configs: dict[tuple, dict], *, defer_missing: bool = False) -> None:
+    def restore_configuration(
+        self, configs: dict[tuple, dict], *, defer_missing: bool = False, use_point_table_methods: bool = False
+    ) -> None:
         """恢复相同测点的设置；新测点保留默认值，延迟加载的模型可稍后恢复。"""
         self._pending_configuration = {key: dict(value) for key, value in configs.items()}
+        if use_point_table_methods:
+            for settings in self._pending_configuration.values():
+                settings.pop("simulate_method", None)
         for point, simulator in tuple(self.points.items()):
+            if use_point_table_methods and point.simulation_config is not None:
+                # 新点表已经提供完整配置，不能用旧点的定值、步长和范围覆盖。
+                self._pending_configuration.pop(self._configuration_key(point), None)
+                continue
             self._restore_point_configuration(point, simulator)
         if not defer_missing:
             self._pending_configuration.clear()
@@ -65,94 +80,111 @@ class SimulationController:
             else:
                 setattr(simulator, field, value)
 
+    def _apply_changes(self, changes: dict[PointSimulator, dict]) -> None:
+        """先提交点表配置，再应用到内存。模拟线程产生的实时值不入库。"""
+        updates: dict[int, list[dict]] = {}
+        for simulator, fields in changes.items():
+            point = simulator.point
+            if config := point.simulation_config:
+                updates.setdefault(point.frame_type, []).append({"id": config["id"], **fields})
+        if updates:
+            from src.data.dao.point_dao import PointDao
+
+            PointDao.update_simulation_configs(updates)
+
+        for simulator, fields in changes.items():
+            point = simulator.point
+            if point.simulation_config is not None:
+                point.simulation_config.update(fields)
+            if "simulate_fixed_value" in fields:
+                simulator.fixed_value = fields["simulate_fixed_value"]
+            if "simulate_step" in fields:
+                simulator.step = fields["simulate_step"]
+            if "simulate_method" in fields:
+                point.simulate_method = fields["simulate_method"]
+                simulator.simulate_method = SimulateMethod(point.simulate_method)
+            if "simulate_enabled" in fields:
+                simulator.is_running = fields["simulate_enabled"]
+            if "min_limit" in fields:
+                point.min_value_limit = fields["min_limit"]
+                point.max_value_limit = fields["max_limit"]
+
     def set_all_point_simulate_method(self, simulate_method: SimulateMethod):
-        for point_simulator in self.points.values():
-            point_simulator.simulate_method = simulate_method
+        self._apply_changes({s: {"simulate_method": simulate_method.value} for s in self.points.values()})
 
     def apply_configuration(self, items: list[dict]) -> tuple[list[str], list[dict]]:
-        """批量应用测点模拟配置（无逐点日志，避免海量日志导致卡顿）。
-
-        配置是"要模拟的测点"的完整定义：未包含在配置中的测点停止模拟。
-        返回 (成功编码列表, 失败项列表)。
-        """
-        configured_codes = {item.get("point_code") for item in items if item.get("point_code")}
-        # 重置：未出现在配置中的测点不参与模拟
+        """批量应用完整配置，未列出的测点停止模拟。"""
+        by_code = {}
+        configured_codes = {item.get("point_code") for item in items}
+        changes = {}
         for point, simulator in self.points.items():
-            if point.code not in configured_codes:
-                simulator.is_running = False
+            by_code.setdefault(point.code, simulator)
+            if point.code not in configured_codes and simulator.is_running:
+                changes[simulator] = {"simulate_enabled": False}
+
         applied: list[str] = []
         failed: list[dict] = []
         for item in items:
             point_code = item.get("point_code")
-            if not point_code:
-                failed.append({"point_code": point_code, "reason": "缺少 point_code"})
-                continue
-            simulator = next((s for p, s in self.points.items() if p.code == point_code), None)
-            if simulator is None:
-                failed.append({"point_code": point_code, "reason": "未找到测点"})
+            simulator = by_code.get(point_code)
+            if not point_code or simulator is None:
+                failed.append({"point_code": point_code, "reason": "未找到测点" if point_code else "缺少 point_code"})
                 continue
             try:
+                fields = {}
                 if item.get("simulate_method") is not None:
-                    simulator.simulate_method = SimulateMethod(item["simulate_method"])
+                    fields["simulate_method"] = SimulateMethod(item["simulate_method"]).value
                 if item.get("step") is not None:
-                    simulator.step = float(item["step"])
+                    fields["simulate_step"] = float(item["step"])
                 if item.get("fixed_value") is not None:
-                    simulator.fixed_value = float(item["fixed_value"])
+                    fields["simulate_fixed_value"] = float(item["fixed_value"])
                 if item.get("enabled") is not None:
-                    simulator.is_running = bool(item["enabled"])
+                    fields["simulate_enabled"] = bool(item["enabled"])
+                if fields:
+                    changes.setdefault(simulator, {}).update(fields)
                 applied.append(point_code)
             except (ValueError, TypeError) as exc:
                 failed.append({"point_code": point_code, "reason": str(exc)})
+        self._apply_changes(changes)
         return applied, failed
 
     def set_point_status(self, point: Yc | Yx, is_running: bool):
         if point in self.points:
             self.points[point].is_running = is_running
 
+    def _configure_point(self, point_code: str, slave_id: int | None = None, **fields) -> bool:
+        for point, simulator in self.points.items():
+            if point.code == point_code and (slave_id is None or point.rtu_addr == slave_id):
+                self._apply_changes({simulator: fields})
+                return True
+        log.error(f"Point {point_code} not found")
+        return False
+
     def set_point_status_by_code(self, point_code: str, is_running: bool) -> bool:
-        """按测点编码设置模拟启停状态"""
-        for point, simulator in self.points.items():
-            if point.code == point_code:
-                simulator.is_running = is_running
-                log.info(f"设置点 {point_code} 的模拟状态为 {'运行' if is_running else '停止'}")
-                return True
-        log.error(f"未找到点 {point_code}")
-        return False
+        return self._configure_point(point_code, simulate_enabled=is_running)
 
-    def set_single_point_simulate_method(self, point_code: str, simulate_method: SimulateMethod):
-        """设置单个点的模拟方法"""
-        for point, simulator in self.points.items():
-            if point.code == point_code:
-                simulator.simulate_method = simulate_method
-                log.info(f"设置点 {point_code} 的模拟方法为 {simulate_method.value}")
-                return True
-        log.error(f"未找到点 {point_code}")
-        return False
+    def set_single_point_simulate_method(
+        self,
+        point_code: str,
+        simulate_method: SimulateMethod,
+        fixed_value: float | None = None,
+        slave_id: int | None = None,
+    ) -> bool:
+        fields = {"simulate_method": simulate_method.value}
+        if fixed_value is not None:
+            fields["simulate_fixed_value"] = float(fixed_value)
+        return self._configure_point(point_code, slave_id, **fields)
 
-    def set_single_point_step(self, point_code: str, step: float):
-        """设置单个点的模拟步长"""
-        for point, simulator in self.points.items():
-            if point.code == point_code:
-                simulator.step = float(step)
-                log.info(f"设置点 {point_code} 的模拟步长为 {step}")
-                return True
-        log.error(f"未找到点 {point_code}")
-        return False
+    def set_single_point_step(self, point_code: str, step: float, slave_id: int | None = None) -> bool:
+        return self._configure_point(point_code, slave_id, simulate_step=float(step))
 
     def set_single_point_fixed_value(self, point_code: str, fixed_value: float | int) -> bool:
-        """设置单个点的定值模拟目标值"""
-        for point, simulator in self.points.items():
-            if point.code == point_code:
-                simulator.fixed_value = float(fixed_value)
-                log.info(f"设置点 {point_code} 的模拟定值为 {fixed_value}")
-                return True
-        log.error(f"未找到点 {point_code}")
-        return False
+        return self._configure_point(point_code, simulate_fixed_value=float(fixed_value))
 
-    def get_point_info(self, point_code: str) -> dict | None:
+    def get_point_info(self, point_code: str, slave_id: int | None = None) -> dict | None:
         """获取单个点的信息"""
         for point, simulator in self.points.items():
-            if point.code == point_code:
+            if point.code == point_code and (slave_id is None or point.rtu_addr == slave_id):
                 info = {
                     "code": point.code,
                     "name": point.name,
@@ -185,12 +217,17 @@ class SimulationController:
                 return info
         return None
 
-    def set_point_simulation_range(self, point_code: str, min_value: float, max_value: float):
+    def set_point_simulation_range(
+        self, point_code: str, min_value: float, max_value: float, slave_id: int | None = None
+    ):
         """设置单个点的模拟范围"""
-        for point, _simulator in self.points.items():
-            if point.code == point_code and isinstance(point, (Yc, Yt)):
-                point.min_value_limit = min_value
-                point.max_value_limit = max_value
+        for point, simulator in self.points.items():
+            if (
+                point.code == point_code
+                and (slave_id is None or point.rtu_addr == slave_id)
+                and isinstance(point, (Yc, Yt))
+            ):
+                self._apply_changes({simulator: {"min_limit": min_value, "max_limit": max_value}})
                 log.info(f"设置点 {point_code} 的模拟范围为 [{min_value}, {max_value}]")
                 return True
         log.error(f"未找到点 {point_code} 或该点不支持设置模拟范围")

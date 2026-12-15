@@ -353,6 +353,41 @@
           />
         </el-form-item>
       </template>
+      <el-form-item :label="$t('pointSimulator.method')" prop="simulate_method">
+        <el-select v-model="formData.simulate_method">
+          <el-option
+            v-for="(label, method) in METHOD_LABEL_KEY"
+            :key="method"
+            :value="method"
+            :label="$t(label)"
+          />
+        </el-select>
+      </el-form-item>
+      <el-form-item
+        v-if="formData.simulate_method === 'FixedValue'"
+        :label="$t('simConfig.fixedValue')"
+        prop="simulate_fixed_value"
+      >
+        <el-input-number
+          v-model="formData.simulate_fixed_value"
+          style="width: 100%"
+        />
+      </el-form-item>
+      <el-form-item
+        v-if="
+          ['AutoIncrement', 'AutoDecrement'].includes(
+            formData.simulate_method ?? '',
+          )
+        "
+        :label="$t('simConfig.step')"
+        prop="simulate_step"
+      >
+        <el-input-number
+          v-model="formData.simulate_step"
+          :min="0.001"
+          style="width: 100%"
+        />
+      </el-form-item>
     </el-form>
 
     <template #footer>
@@ -371,6 +406,7 @@
 <script setup lang="ts">
 import { ref, reactive, watch, computed } from "vue";
 import { useI18n } from "vue-i18n";
+import { METHOD_LABEL_KEY } from "@/constants/pointSimulation";
 import type { FormInstance, FormRules } from "element-plus";
 import { ElMessage } from "element-plus";
 import { showErrorOnce } from "@/api/http";
@@ -463,6 +499,9 @@ const namePrefix = ref(t("point.yc"));
 
 const formData = reactive<PointCreateData>({
   frame_type: 0,
+  simulate_method: "Random",
+  simulate_step: 1,
+  simulate_fixed_value: 0,
   code: "",
   name: "",
   rtu_addr: 1,
@@ -652,6 +691,8 @@ const handleClose = () => {
   visible.value = false;
   formRef.value?.resetFields();
   formData.bit = null;
+  formData.simulate_step = 1;
+  formData.simulate_fixed_value = 0;
   formData.iec_quality = 0;
   formData.iec_command_mode = "DIRECT";
   qualityFlags.ov = false;

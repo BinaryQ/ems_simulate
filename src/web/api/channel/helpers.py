@@ -107,7 +107,7 @@ async def reload_device_instance(
         channel_id: 通道 ID
         is_start: 是否启动设备
         scl_result: 可选，预先解析的 SclImportResult。提供时跳过 ICD 文件重新解析。
-        use_point_table_methods: Excel 全量替换时采用导入的模拟方法，其他设置照常恢复。
+        use_point_table_methods: 整表替换时采用导入的模拟配置。
     """
     get_device_by_id = getattr(device_controller, "get_device_by_id", None)
     old_device = get_device_by_id(channel_id) if callable(get_device_by_id) else None
@@ -173,12 +173,10 @@ async def reload_device_instance(
 
     same_protocol = old_device is not None and old_device.protocol_type == channel_protocol_type
     if same_protocol and previous_simulation_config is not None:
-        if use_point_table_methods:
-            for settings in previous_simulation_config.values():
-                settings.pop("simulate_method", None)
         await asyncio.to_thread(
             new_device.simulation_controller.restore_configuration,
             previous_simulation_config,
+            use_point_table_methods=use_point_table_methods,
             defer_missing=channel_protocol_type in (ProtocolType.Iec61850Server, ProtocolType.Iec61850Client),
         )
 

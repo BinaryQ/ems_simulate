@@ -323,7 +323,7 @@ class DbController:
                     conn.execute(text(f"ALTER TABLE {table} ADD COLUMN dnp3_config TEXT"))
 
     def _migrate_point_simulation_schema(self) -> None:
-        """Keep the previous random default for existing installations."""
+        """补齐模拟配置，旧测点沿用随机模拟，OPC UA 保持专用的参数结构。"""
         if not self.db_config:
             return
         from sqlalchemy import inspect, text
@@ -333,10 +333,19 @@ class DbController:
         tables = set(inspector.get_table_names())
         with engine.begin() as conn:
             for table in ("point_yc", "point_yx", "point_yk", "point_yt", "opcua_point"):
-                if table in tables and "simulate_method" not in {c["name"] for c in inspector.get_columns(table)}:
-                    conn.execute(
-                        text(f"ALTER TABLE {table} ADD COLUMN simulate_method VARCHAR(24) NOT NULL DEFAULT 'Random'")
+                if table not in tables:
+                    continue
+                columns = {column["name"] for column in inspector.get_columns(table)}
+                additions = {"simulate_method": "VARCHAR(24) NOT NULL DEFAULT 'Random'"}
+                if table != "opcua_point":
+                    additions.update(
+                        simulate_step="DOUBLE NOT NULL DEFAULT 1",
+                        simulate_fixed_value="DOUBLE",
+                        simulate_enabled="BOOLEAN NOT NULL DEFAULT 1",
                     )
+                for name, ddl in additions.items():
+                    if name not in columns:
+                        conn.execute(text(f"ALTER TABLE {table} ADD COLUMN {name} {ddl}"))
 
     def _backfill_legacy_dlt645_standard_tables(self) -> None:
         """Recognize legacy standard tables by their complete DI code set."""

@@ -117,9 +117,9 @@ async def get_point_limit(req: PointLimitGetRequest, request: Request):
 async def set_single_point_simulate_method(req: SimulateMethodSetRequest, request: Request):
     """设置单个点的模拟方法"""
     device = _get_device(req.device_name, request)
-    success = device.setSinglePointSimulateMethod(req.point_code, req.simulate_method)
-    if success and req.fixed_value is not None:
-        success = device.setSinglePointFixedValue(req.point_code, req.fixed_value)
+    success = await asyncio.to_thread(
+        device.setSinglePointSimulateMethod, req.point_code, req.simulate_method, req.fixed_value, req.slave_id
+    )
     if not success:
         raise ValidationError("设置单点模拟方法失败!", data=False)
     return BaseResponse(message="设置单点模拟方法成功!", data=True)
@@ -129,7 +129,7 @@ async def set_single_point_simulate_method(req: SimulateMethodSetRequest, reques
 async def set_single_point_step(req: SimulateStepSetRequest, request: Request):
     """设置单个点的模拟步长"""
     device = _get_device(req.device_name, request)
-    success = device.setSinglePointStep(req.point_code, req.step)
+    success = await asyncio.to_thread(device.setSinglePointStep, req.point_code, req.step, req.slave_id)
     if not success:
         raise ValidationError("设置单点模拟步长失败!", data=False)
     return BaseResponse(message="设置单点模拟步长成功!", data=True)
@@ -139,7 +139,7 @@ async def set_single_point_step(req: SimulateStepSetRequest, request: Request):
 async def get_point_info(req: PointInfoRequest, request: Request):
     """获取点信息"""
     device = _get_device(req.device_name, request)
-    point_info = device.getPointInfo(req.point_code)
+    point_info = device.getPointInfo(req.point_code, req.slave_id)
     if not point_info:
         raise ValidationError("获取点信息失败!", data=None)
     return BaseResponse(message="获取点信息成功!", data=point_info)
@@ -157,7 +157,9 @@ async def get_batch_point_values(req: BatchPointValuesRequest, request: Request)
 async def set_point_simulation_range(req: SimulateRangeSetRequest, request: Request):
     """设置点的模拟范围"""
     device = _get_device(req.device_name, request)
-    success = device.setPointSimulationRange(req.point_code, req.min_value, req.max_value)
+    success = await asyncio.to_thread(
+        device.setPointSimulationRange, req.point_code, req.min_value, req.max_value, req.slave_id
+    )
     if not success:
         raise ValidationError("设置点模拟范围失败!", data=False)
     return BaseResponse(message="设置点模拟范围成功!", data=True)
@@ -228,20 +230,7 @@ async def add_point(req: PointCreateRequest, request: Request):
         raise NotFoundError(f"找不到设备 {req.device_name} 的通道信息!", data=False)
 
     channel_id = channel["id"]
-    point_data = {
-        "code": req.code,
-        "name": req.name,
-        "rtu_addr": req.rtu_addr,
-        "reg_addr": req.reg_addr,
-        "func_code": req.func_code,
-        "decode_code": req.decode_code,
-        "bit": req.bit,
-        "mul_coe": req.mul_coe,
-        "add_coe": req.add_coe,
-        "iec_type_id": req.iec_type_id,
-        "iec_quality": req.iec_quality,
-        "iec_command_mode": req.iec_command_mode.value,
-    }
+    point_data = req.model_dump(mode="json", exclude={"device_name", "frame_type"})
     success = await asyncio.to_thread(device.add_point_dynamic, channel_id, req.frame_type, point_data)
     if not success:
         raise OperationError("添加测点失败!", data=False)
@@ -263,7 +252,7 @@ async def add_points_batch(req: PointsBatchCreateRequest, request: Request):
         raise NotFoundError(f"找不到设备 {req.device_name} 的通道信息!", data=False)
 
     channel_id = channel["id"]
-    points_data = [point.model_dump() for point in req.points]
+    points_data = [point.model_dump(mode="json") for point in req.points]
     success = await asyncio.to_thread(
         device.add_points_dynamic_batch,
         channel_id,

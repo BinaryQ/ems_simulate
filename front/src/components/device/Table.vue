@@ -21,6 +21,7 @@
           <div
             v-if="!scope.row._isDoRow && !scope.row._isVirtualDa"
             class="expand-wrapper"
+            :class="{ 'history-expanded': activeName === 'changeHistory' }"
           >
             <PointDetailTabs v-model="activeName" :client="isClientDevice">
               <template #configControl>
@@ -108,6 +109,7 @@
               </template>
               <template #simulation>
                 <PointSimulator
+                  :slaveId="slaveId"
                   :deviceName="deviceName"
                   :pointCode="scope.row['测点编码']"
                   :active="activeName === 'simulation'"
@@ -1669,6 +1671,7 @@ const funcCodeToolTip = FUNC_CODE_TOOLTIP;
 
 <style lang="scss" scoped>
 .modern-table-container {
+  container-type: inline-size;
   overflow: hidden;
   border-radius: 12px;
   border: 1px solid var(--sidebar-border);
@@ -1736,6 +1739,13 @@ const funcCodeToolTip = FUNC_CODE_TOOLTIP;
   justify-content: flex-start;
   background-color: var(--panel-bg);
   border-top: 1px solid var(--sidebar-border);
+}
+
+.history-expanded {
+  position: sticky;
+  left: 0;
+  box-sizing: border-box;
+  width: min(100%, 100cqw);
 }
 
 .expand-wrapper {

@@ -154,6 +154,7 @@ def test_mysql_controller_ensures_database_before_schema_initialization(monkeypa
         "_migrate_channel_point_table_mode_schema",
         "_migrate_channel_change_tracking_schema",
         "_migrate_dnp3_point_config_schema",
+        "_migrate_point_simulation_schema",
         "_migrate_monitoring_schema",
         "_migrate_iec104_command_mode_schema",
         "_migrate_goose_schema",
@@ -178,4 +179,5 @@ def test_mysql_controller_ensures_database_before_schema_initialization(monkeypa
         assert len(steps.mock_calls) == 1
     else:
         create_tables.assert_called_once_with(config.engine)
-        assert len(steps.mock_calls) == 11
+        steps._migrate_point_simulation_schema.assert_called_once_with()
+        assert len(steps.mock_calls) == 12

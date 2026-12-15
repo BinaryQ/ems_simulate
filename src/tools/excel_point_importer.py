@@ -1,13 +1,12 @@
-"""
-Excel 点表导入模块
-支持从 Excel 文件导入四类测点（遥测/遥信/遥控/遥调）
-Excel 需包含 4 个 sheet: 遥测, 遥信, 遥控, 遥调
-"""
+"""Excel 与 CSV 通用点表导入，支持遥测、遥信、遥控和遥调。"""
 
 from collections.abc import Callable, Iterator
+import csv
 from dataclasses import dataclass
+from io import StringIO
 import json
-import os
+import math
+from pathlib import Path
 import re
 from typing import Any
 
@@ -33,7 +32,34 @@ class _SheetLayout:
 
 
 class ExcelPointImporter:
-    """Excel 点表导入器"""
+    """通用点表导入器"""
+
+    CSV_COLUMNS = {
+        **dict.fromkeys(METHOD_HEADERS, "simulate_method"),
+        "测点类型": "frame_type",
+        "帧类型": "frame_type",
+        "类型": "frame_type",
+        "测点编码": "code",
+        "编码": "code",
+        "测点名称": "name",
+        "名称": "name",
+        "从机地址": "rtu_addr",
+        "寄存器地址": "reg_addr",
+        "地址": "reg_addr",
+        "功能码": "func_code",
+        "解析码": "decode_code",
+        "乘系数": "mul_coe",
+        "加系数": "add_coe",
+        "上限值": "max_limit",
+        "下限值": "min_limit",
+        "位偏移": "bit",
+        "是否反转": "reverse",
+        "命令类型": "command_type",
+        "关联遥信编码": "related_yx_code",
+        "关联遥测编码": "related_yc_code",
+        "104ASDU类型": "iec104_type",
+        "IEC104类型": "iec104_type",
+    }
 
     # Sheet 名称映射
     SHEET_NAMES = {
@@ -166,6 +192,8 @@ class ExcelPointImporter:
     @classmethod
     def _simulate_method(cls, sheet: _SheetLayout, row: tuple[Any, ...], excel_row: int) -> str:
         value = cls._value_by_header(sheet, row, *METHOD_HEADERS)
+        if str(value).strip() == "固定值":
+            value = "定值"
         try:
             return parse_simulate_method(value, binary=sheet.title in ("遥信", "遥控"))
         except ValueError as exc:
@@ -173,7 +201,7 @@ class ExcelPointImporter:
 
     @classmethod
     def _iec104_type(cls, sheet: Worksheet | _SheetLayout, row: tuple[Any, ...]) -> str | None:
-        value = cls._value_by_header(sheet, row, "104ASDU类型", "IEC104类型")
+        value = cls._value_by_header(sheet, row, "104ASDU类型", "IEC104类型", "iec104_type")
         return str(value).strip() if value is not None and str(value).strip() else None
 
     @staticmethod
@@ -250,73 +278,132 @@ class ExcelPointImporter:
             raise ValueError(f"{sheet.title}第{excel_row}行DNP3配置无效: {exc}") from exc
         return json.dumps(config.to_dict(), ensure_ascii=False, separators=(",", ":"))
 
+    @classmethod
+    def _simulation_fields(cls, sheet: _SheetLayout, row: tuple[Any, ...], line: int) -> dict:
+        fields = {"simulate_method": cls._simulate_method(sheet, row, line)}
+        for name, headers in (
+            ("simulate_fixed_value", ("定值", "模拟定值", "固定值", "fixed_value", "simulate_fixed_value")),
+            ("simulate_step", ("步长", "模拟步长", "step", "simulate_step")),
+        ):
+            value = cls._value_by_header(sheet, row, *headers)
+            if value is None or not str(value).strip():
+                continue
+            try:
+                number = float(value)
+            except ValueError as exc:
+                raise ValueError(f"{sheet.title}第{line}行{headers[0]}无效: {value}") from exc
+            if not math.isfinite(number) or (name == "simulate_step" and number <= 0):
+                raise ValueError(f"{sheet.title}第{line}行{headers[0]}无效: {value}")
+            fields[name] = number
+        return fields
+
     def _clear_existing_points(self, session: Session) -> None:
         """清除该通道已有的测点数据"""
         for model in (PointYc, PointYx, PointYk, PointYt):
             session.query(model).where(model.channel_id == self.channel_id).delete()
 
+    def import_from_csv(
+        self, file_path: str, *, on_rows: Callable[[int, int], None] | None = None
+    ) -> tuple[int, int, int, int]:
+        """CSV 每行指定测点类型，按表头排列为对应类型的列，保留原文件行号。"""
+        data = Path(file_path).read_bytes()
+        try:
+            content = data.decode("utf-8-sig")
+        except UnicodeDecodeError:
+            content = data.decode("gb18030")
+        reader = csv.reader(StringIO(content, newline=""), strict=True)
+        headers = [self.CSV_COLUMNS.get(h.strip(), h.strip()) for h in next(reader, [])]
+        if not {"frame_type", "code", "reg_addr"}.issubset(headers):
+            raise ValueError("CSV 必须包含测点类型、测点编码和寄存器地址")
+        names = [h for h in headers if h]
+        if len(set(names)) != len(names):
+            raise ValueError("CSV 表头存在重复列")
+
+        types = {name: kind for kind, name in self.SHEET_NAMES.items()}
+        types.update({str(index): kind for index, kind in enumerate(self.SHEET_NAMES)})
+        columns = {"yc": self.YC_HEADERS, "yx": self.YX_HEADERS, "yk": self.YK_HEADERS, "yt": self.YT_HEADERS}
+        extra = [key for key in headers if key and key not in self.CSV_COLUMNS.values()]
+        groups: dict[str, list] = {}
+        for values in reader:
+            if not any(v.strip() for v in values):
+                continue
+            if len(values) != len(headers):
+                raise ValueError(f"CSV 第{reader.line_num}行列数与表头不一致")
+            row = {h: v.strip() or None for h, v in zip(headers, values, strict=True)}
+            kind = types.get(row["frame_type"], (row["frame_type"] or "").lower())
+            if kind not in columns:
+                raise ValueError(f"CSV 第{reader.line_num}行测点类型无效")
+            if not row["code"] or not row["reg_addr"]:
+                raise ValueError(f"CSV 第{reader.line_num}行缺少测点编码或寄存器地址")
+            for field in ("reverse", "产生事件", "事件启用", "事件携带时标", "时标启用"):
+                if row.get(field) is not None:
+                    if row[field] not in ("0", "1"):
+                        raise ValueError(f"CSV 第{reader.line_num}行{field}必须为 0 或 1")
+                    row[field] = int(row[field])
+            groups.setdefault(kind, []).append((reader.line_num, tuple(row.get(k) for k in columns[kind] + extra)))
+        if not groups:
+            raise ValueError("CSV 中没有测点")
+        tables = [(kind, columns[kind] + extra, rows, len(rows)) for kind, rows in groups.items()]
+        return self._import_tables(tables, on_rows)
+
     def import_from_excel(
         self, file_path: str, *, on_rows: Callable[[int, int], None] | None = None
     ) -> tuple[int, int, int, int]:
-        """从 Excel 导入测点
-
-        Args:
-            file_path: Excel 文件路径
-
-        Returns:
-            (yc_count, yx_count, yk_count, yt_count) 各类型导入数量
-        """
-        if not os.path.exists(file_path):
-            raise FileNotFoundError(f"文件不存在: {file_path}")
-
-        wb = load_workbook(file_path)
+        """按工作表名称导入，保留旧版 Excel 的固定列顺序。"""
+        wb = load_workbook(file_path, read_only=True)
         try:
-            importers = {
-                self.SHEET_NAMES["yc"]: self._import_yc,
-                self.SHEET_NAMES["yx"]: self._import_yx,
-                self.SHEET_NAMES["yk"]: self._import_yk,
-                self.SHEET_NAMES["yt"]: self._import_yt,
-            }
-            sheets = [(wb[name], import_sheet) for name, import_sheet in importers.items() if name in wb.sheetnames]
-            if not sheets:
+            tables = []
+            for kind, name in self.SHEET_NAMES.items():
+                if name not in wb.sheetnames:
+                    continue
+                sheet = wb[name]
+                if sheet.max_row is None:
+                    sheet.calculate_dimension(force=True)
+                rows = sheet.iter_rows(values_only=True)
+                headers = next(rows, ())
+                tables.append((kind, headers, enumerate(rows, 2), max(0, sheet.max_row - 1)))
+            if not tables:
                 raise ValueError("点表至少需要一个工作表：遥测、遥信、遥控或遥调")
-            total = sum(max(0, sheet.max_row - 1) for sheet, _ in sheets)
-            completed = 0
-
-            def rows_for(sheet: Worksheet, method_index: int | None) -> Iterator[tuple[int, tuple[Any, ...]]]:
-                nonlocal completed
-                for excel_row, row in enumerate(sheet.iter_rows(min_row=2, values_only=True), start=2):
-                    if method_index is not None:
-                        row = _move_method_to_end(row, method_index)
-                    yield excel_row, row
-                    completed += 1
-                    if on_rows is not None and (completed % 100 == 0 or completed == total):
-                        on_rows(completed, total)
-
-            if on_rows is not None:
-                on_rows(0, total)
-            # Replace the previous point table only when every sheet imports successfully.
-            with local_session() as session, session.begin():
-                self._clear_existing_points(session)
-                for sheet, import_sheet in sheets:
-                    # Read headers just once per sheet, even for large point tables.
-                    names = tuple(str(cell.value or "").strip() for cell in sheet[1])
-                    methods = [i for i, name in enumerate(names) if name in METHOD_HEADERS]
-                    if len(methods) > 1:
-                        raise ValueError(f"{sheet.title}存在重复的模拟方法列")
-                    index = methods[0] if methods else None
-                    if index is not None:
-                        names = _move_method_to_end(names, index)
-                    layout = _SheetLayout(sheet.title, {name: i for i, name in enumerate(names) if name})
-                    import_sheet(session, layout, rows_for(sheet, index))
-                    session.flush()
+            return self._import_tables(tables, on_rows)
         finally:
             wb.close()
 
-        log.info(
-            f"Excel导入完成: 遥测={self.yc_count}, 遥信={self.yx_count}, 遥控={self.yk_count}, 遥调={self.yt_count}"
-        )
-        return (self.yc_count, self.yx_count, self.yk_count, self.yt_count)
+    def _import_tables(self, tables, on_rows) -> tuple[int, int, int, int]:
+        importers = {"yc": self._import_yc, "yx": self._import_yx, "yk": self._import_yk, "yt": self._import_yt}
+        total = sum(count for _, _, _, count in tables)
+        completed = 0
+
+        def report(rows, method_index):
+            nonlocal completed
+            for line, row in rows:
+                if method_index is not None:
+                    row = _move_method_to_end(row, method_index)
+                yield line, row
+                completed += 1
+                if on_rows and (completed % 100 == 0 or completed == total):
+                    on_rows(completed, total)
+
+        if on_rows:
+            on_rows(0, total)
+        # 只保留表头用于按列名查找扩展字段，避免对每个测点重新扫描整张表。
+        with local_session() as session, session.begin():
+            self._clear_existing_points(session)
+            for kind, headers, rows, _ in tables:
+                names = tuple(str(name or "").strip() for name in headers)
+                methods = [i for i, name in enumerate(names) if name in METHOD_HEADERS]
+                if len(methods) > 1:
+                    raise ValueError(f"{self.SHEET_NAMES[kind]}存在重复的模拟方法列")
+                index = methods[0] if methods else None
+                if index is not None:
+                    names = _move_method_to_end(names, index)
+                layout = _SheetLayout(self.SHEET_NAMES[kind], {name: i for i, name in enumerate(names) if name})
+                importers[kind](session, layout, report(rows, index))
+                session.flush()
+            if not (self.yc_count + self.yx_count + self.yk_count + self.yt_count):
+                raise ValueError("点表中没有测点")
+
+        log.info(f"Points imported: YC={self.yc_count}, YX={self.yx_count}, YK={self.yk_count}, YT={self.yt_count}")
+        return self.yc_count, self.yx_count, self.yk_count, self.yt_count
 
     def _import_yc(self, session: Session, sheet: _SheetLayout, rows: Iterator[tuple[int, tuple[Any, ...]]]) -> None:
         """导入遥测点"""
@@ -343,7 +430,7 @@ class ExcelPointImporter:
                 if len(row) > 9 and row[9] is not None and str(row[9]).strip() != ""
                 else calc_min,
                 iec_type_id=self._iec104_type(sheet, row),
-                simulate_method=self._simulate_method(sheet, row, excel_row),
+                **self._simulation_fields(sheet, row, excel_row),
                 dnp3_config=self._parse_dnp3_config(sheet, row, 0, excel_row),
             )
             session.add(point)
@@ -362,10 +449,10 @@ class ExcelPointImporter:
                 reg_addr=str(row[3]) if row[3] else "0x0000",
                 func_code=int(row[4]) if row[4] else 1,
                 decode_code=str(row[5]) if row[5] else "UINT16_AB",
-                bit=int(row[6]) if row[6] else None,
+                bit=int(row[6]) if row[6] is not None and row[6] != "" else None,
                 reverse=bool(row[7]) if len(row) > 7 and row[7] else False,
                 iec_type_id=self._iec104_type(sheet, row),
-                simulate_method=self._simulate_method(sheet, row, excel_row),
+                **self._simulation_fields(sheet, row, excel_row),
                 dnp3_config=self._parse_dnp3_config(sheet, row, 1, excel_row),
             )
             session.add(point)
@@ -384,11 +471,11 @@ class ExcelPointImporter:
                 reg_addr=str(row[3]) if row[3] else "0x0000",
                 func_code=int(row[4]) if row[4] else 5,
                 decode_code=str(row[5]) if row[5] else "UINT16_AB",
-                bit=int(row[6]) if row[6] else None,
+                bit=int(row[6]) if row[6] is not None and row[6] != "" else None,
                 command_type=int(row[7]) if len(row) > 7 and row[7] else 0,
                 # related_yx_id 需要后续通过 code 查找
                 iec_type_id=self._iec104_type(sheet, row),
-                simulate_method=self._simulate_method(sheet, row, excel_row),
+                **self._simulation_fields(sheet, row, excel_row),
                 dnp3_config=self._parse_dnp3_config(sheet, row, 2, excel_row),
             )
             session.add(point)
@@ -422,7 +509,7 @@ class ExcelPointImporter:
                 else calc_min,
                 # related_yc_id 需要后续通过 code 查找
                 iec_type_id=self._iec104_type(sheet, row),
-                simulate_method=self._simulate_method(sheet, row, excel_row),
+                **self._simulation_fields(sheet, row, excel_row),
                 dnp3_config=self._parse_dnp3_config(sheet, row, 3, excel_row),
             )
             session.add(point)
@@ -437,6 +524,8 @@ def _move_method_to_end(row: tuple[Any, ...], index: int) -> tuple[Any, ...]:
 
 def _add_simulation_columns(workbook: Workbook) -> None:
     for sheet in workbook:
+        for header in ("定值", "步长"):
+            sheet.cell(1, sheet.max_column + 1, header)
         add_simulation_column(sheet)
 
 

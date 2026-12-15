@@ -331,9 +331,10 @@ export default {
     changeTrackingTip:
       "默认关闭。保存后，开启将启用全部测点的变化回溯，关闭将禁用全部测点的变化回溯；新导入的测点也按此配置生效。",
     pointFile: "测点表格",
+    pointSearchHint: "名称、编码或地址（362 / 0x16A）",
+    selectPointFile: "选择 Excel / CSV 点表",
     selectExcel: "选择 Excel 文件",
-    excelTip:
-      "支持 .xlsx 的遥测、遥信、遥控和遥调工作表。可在“模拟方法”列填写自增模拟、脉冲模拟、不模拟等。留空或缺少该列时默认随机模拟。",
+    excelTip: "Excel 按工作表区分遥测、遥信、遥控、遥调，CSV 用“测点类型”列区分。可选填模拟方法、定值和步长。",
     dlt645PointTable: "DL/T645 点表",
     dlt645PointMode: "点表模式",
     dlt645Standard: "标准点表",
@@ -450,8 +451,8 @@ export default {
     methodNone: "不模拟",
     noPoints: "暂无测点",
     loadTreeFailed: "加载测点树失败",
-    searchPlaceholder: "搜索测点名称或编码",
-    selectedSearchPlaceholder: "搜索已选测点名称或编码",
+    searchPlaceholder: "搜索名称、编码或地址",
+    selectedSearchPlaceholder: "搜索已选测点名称、编码或地址",
     noSearchResults: "未找到匹配的已选测点",
     itemCount: "{count} 个测点",
     autoRefresh: "自动刷新",
@@ -1363,6 +1364,8 @@ export default {
     realValue: "真实值:",
   },
   changeHistory: {
+    chart: "曲线图",
+    table: "数值表",
     title: "启用变更追溯:",
     on: "开启",
     off: "关闭",

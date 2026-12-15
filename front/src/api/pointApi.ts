@@ -9,6 +9,9 @@ import type { IEC104CommandMode, PointLimit } from "@/types/point";
 // ===== 类型定义 =====
 
 export interface PointCreateData {
+  simulate_method?: string;
+  simulate_fixed_value?: number;
+  simulate_step?: number;
   frame_type: number;
   code: string;
   name: string;
@@ -116,11 +119,13 @@ export async function getPointLimit(
 export async function getPointInfo(
   deviceName: string,
   pointCode: string,
+  slaveId?: number,
 ): Promise<any> {
   try {
     return await requestApi(POINT_API.INFO, "post", {
       device_name: deviceName,
       point_code: pointCode,
+      slave_id: slaveId,
     });
   } catch (error) {
     console.error("Error getting point info:", error);
@@ -133,11 +138,13 @@ export async function setSinglePointSimulateMethod(
   pointCode: string,
   simulateMethod: string,
   fixedValue?: number,
+  slaveId?: number,
 ): Promise<boolean> {
   try {
     return await requestApi(POINT_API.SET_SIMULATE_METHOD, "post", {
       device_name: deviceName,
       point_code: pointCode,
+      slave_id: slaveId,
       simulate_method: simulateMethod,
       fixed_value: fixedValue,
     });
@@ -151,11 +158,13 @@ export async function setSinglePointStep(
   deviceName: string,
   pointCode: string,
   step: number,
+  slaveId?: number,
 ): Promise<boolean> {
   try {
     return await requestApi(POINT_API.SET_SIMULATE_STEP, "post", {
       device_name: deviceName,
       point_code: pointCode,
+      slave_id: slaveId,
       step: step,
     });
   } catch (error) {
@@ -185,11 +194,13 @@ export async function setPointSimulationRange(
   pointCode: string,
   minValue: number,
   maxValue: number,
+  slaveId?: number,
 ): Promise<boolean> {
   try {
     return await requestApi(POINT_API.SET_SIMULATION_RANGE, "post", {
       device_name: deviceName,
       point_code: pointCode,
+      slave_id: slaveId,
       min_value: minValue,
       max_value: maxValue,
     });

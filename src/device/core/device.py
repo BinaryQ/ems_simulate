@@ -1138,17 +1138,25 @@ class Device:
         except ValueError:
             self.log.error(f"无效的模拟方法: {simulate_method}")
 
-    def setSinglePointSimulateMethod(self, point_code: str, simulate_method: str | SimulateMethod) -> bool:
+    def setSinglePointSimulateMethod(
+        self,
+        point_code: str,
+        simulate_method: str | SimulateMethod,
+        fixed_value: float | None = None,
+        slave_id: int | None = None,
+    ) -> bool:
         """设置单个点的模拟方法"""
         try:
             method = SimulateMethod(simulate_method)
-            return self.simulation_controller.set_single_point_simulate_method(point_code, method)
+            return self.simulation_controller.set_single_point_simulate_method(
+                point_code, method, fixed_value, slave_id
+            )
         except ValueError:
             self.log.error(f"无效的模拟方法: {simulate_method}")
             return False
 
-    def setSinglePointStep(self, point_code: str, step: float) -> bool:
-        return self.simulation_controller.set_single_point_step(point_code, step)
+    def setSinglePointStep(self, point_code: str, step: float, slave_id: int | None = None) -> bool:
+        return self.simulation_controller.set_single_point_step(point_code, step, slave_id)
 
     def setSinglePointFixedValue(self, point_code: str, fixed_value: float | int) -> bool:
         return self.simulation_controller.set_single_point_fixed_value(point_code, fixed_value)
@@ -1184,8 +1192,8 @@ class Device:
         self.log.info(f"应用模拟配置: 成功 {len(applied)} 个测点, 失败 {len(failed)} 个")
         return {"applied": applied, "failed": failed}
 
-    def getPointInfo(self, point_code: str) -> dict:
-        return self.simulation_controller.get_point_info(point_code)
+    def getPointInfo(self, point_code: str, slave_id: int | None = None) -> dict:
+        return self.simulation_controller.get_point_info(point_code, slave_id)
 
     def getPointsValues(self, point_codes: list[str]) -> dict[str, float | int | str | None]:
         """批量获取测点当前值（轻量，供自动刷新；仅返回存在的测点）"""
@@ -1197,8 +1205,10 @@ class Device:
             values[code] = point.real_value if isinstance(point, (Yc, Yt)) else point.value
         return values
 
-    def setPointSimulationRange(self, point_code: str, min_value: float, max_value: float) -> bool:
-        return self.simulation_controller.set_point_simulation_range(point_code, min_value, max_value)
+    def setPointSimulationRange(
+        self, point_code: str, min_value: float, max_value: float, slave_id: int | None = None
+    ) -> bool:
+        return self.simulation_controller.set_point_simulation_range(point_code, min_value, max_value, slave_id)
 
     def startSimulation(self) -> None:
         self.simulation_controller.start_simulation()

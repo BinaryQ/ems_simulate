@@ -9,6 +9,16 @@
           :inactive-text="$t('changeHistory.off')"
           @change="handleConfigChange"
         />
+        <el-button
+          v-if="trackingEnabled"
+          size="small"
+          type="primary"
+          plain
+          :icon="showChart ? List : TrendCharts"
+          @click="showChart = !showChart"
+        >
+          {{ $t(showChart ? "changeHistory.table" : "changeHistory.chart") }}
+        </el-button>
       </div>
       <div class="config-item">
         <span class="label">{{ $t("changeHistory.maxLen") }}</span>
@@ -38,7 +48,14 @@
       </div>
     </div>
 
+    <TrendPlot
+      v-if="trackingEnabled && showChart"
+      class="history-plot"
+      :points="chartPoints"
+      :title="pointCode + ' · ' + $t('changeHistory.valueChange')"
+    />
     <el-table
+      v-else
       :data="history"
       style="width: 100%"
       height="300"
@@ -148,13 +165,16 @@
 </template>
 
 <script setup lang="ts">
-import { ref, onMounted, watch } from "vue";
+import { computed, ref, watch } from "vue";
+import TrendPlot from "@/components/device/OpcUaTrendPlot.vue";
 import { useI18n } from "vue-i18n";
 import { formatBeijingDateTime } from "@/utils/beijingTime";
 import { ElMessage, ElMessageBox } from "element-plus";
 import {
   Refresh,
   Delete,
+  List,
+  TrendCharts,
   Right,
   QuestionFilled,
 } from "@element-plus/icons-vue";
@@ -181,6 +201,24 @@ const props = withDefaults(defineProps<Props>(), {
 
 const history = ref<ChangeRecord[]>([]);
 const trackingEnabled = ref(false);
+const showChart = ref(false);
+// 记录的时间戳以秒为单位，图表按时间排序并保留非数值处的断点。
+const chartPoints = computed(() =>
+  history.value
+    .slice()
+    .reverse()
+    .map(({ timestamp, new_real_value: value }) => ({
+      timestamp: new Date(timestamp * 1000).toISOString(),
+      value:
+        typeof value === "boolean" ||
+        (typeof value === "string" && value.trim())
+          ? Number(value)
+          : value,
+    })),
+);
+watch(trackingEnabled, (enabled) => {
+  if (!enabled) showChart.value = false;
+});
 const maxlen = ref(50);
 const loading = ref(false);
 
@@ -280,16 +318,22 @@ watch(
 );
 
 // 切换设备或测点时，如果当前处于激活状态则自动加载
-watch([() => props.deviceName, () => props.pointCode], () => {
-  if (props.active) {
-    loadHistory();
-  }
-});
+watch(
+  [() => props.deviceName, () => props.pointCode, () => props.slaveId],
+  () => {
+    showChart.value = false;
+    history.value = [];
+    if (props.active) {
+      loadHistory();
+    }
+  },
+);
 </script>
 
 <style scoped lang="scss">
 .change-history {
-  width: 95%;
+  box-sizing: border-box;
+  width: 100%;
   padding: 12px;
   background-color: var(--panel-bg);
   border-radius: 8px;
@@ -319,6 +363,20 @@ watch([() => props.deviceName, () => props.pointCode], () => {
     margin-left: auto;
     display: flex;
     gap: 8px;
+  }
+}
+
+.history-plot {
+  --ua-primary: var(--el-color-primary);
+  --ua-text: var(--el-text-color-primary);
+  --ua-muted: var(--el-text-color-regular);
+  --ua-line: var(--el-border-color-lighter);
+  --ua-surface: var(--el-bg-color);
+  --ua-chart: var(--el-fill-color-blank);
+
+  :deep(.plot-surface) {
+    max-width: 1000px;
+    margin: 0 auto;
   }
 }
 

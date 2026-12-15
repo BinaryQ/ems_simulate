@@ -40,7 +40,7 @@
       />
     </template>
 
-    <!-- DL/T645: 标准库或 Excel 点表 -->
+    <!-- DL/T645 标准库或通用点表 -->
     <template v-else-if="protocolType === 3">
       <el-divider content-position="left">{{
         $t("device.dlt645PointTable")
@@ -73,11 +73,11 @@
           :auto-upload="true"
           :limit="1"
           :http-request="handleFileRequest"
-          accept=".xlsx,.xls"
+          accept=".xlsx,.xls,.csv"
         >
           <template #trigger>
             <el-button type="success" plain :icon="Upload">{{
-              $t("device.selectExcel")
+              $t("device.selectPointFile")
             }}</el-button>
           </template>
           <template #tip>
@@ -146,7 +146,7 @@
       </el-form-item>
     </template>
 
-    <!-- OPC UA 与其他协议按各自格式导入 Excel 点表 -->
+    <!-- OPC UA 与其他协议按各自格式导入点表 -->
     <template v-else>
       <el-divider content-position="left">{{
         $t("device.pointTable")
@@ -160,11 +160,15 @@
           :limit="1"
           :http-request="handleFileRequest"
           :disabled="disabled"
-          :accept="protocolType === 7 ? '.xlsx' : '.xlsx,.xls'"
+          :accept="protocolType === 7 ? '.xlsx' : '.xlsx,.xls,.csv'"
         >
           <template #trigger>
             <el-button type="success" plain :icon="Upload">{{
-              $t("device.selectExcel")
+              $t(
+                protocolType === 7
+                  ? "device.selectExcel"
+                  : "device.selectPointFile",
+              )
             }}</el-button>
           </template>
           <template #tip>
